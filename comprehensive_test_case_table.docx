@@ -1,0 +1,48 @@
+# EquipRent Ecosystem - Comprehensive Test Case Table
+
+This document provides a comprehensive set of test cases spanning across the Next.js Web App/Gateway (`fyp`) and the Expo React Native Mobile Client (`my-mobile`), mapped entirely to the modular Domain-Driven system architecture.
+
+## 1. Authentication & Identity (UMAC)
+
+| Test ID | Sub-Module | Test Case Description | Pre-conditions | Execution Steps | Expected Result | Fallback / Negative Scenario |
+|---|---|---|---|---|---|---|
+| **TC-AUTH-01** | Login / JWT | Successful JWT issue & session creation | Valid credentials exist | 1. Enter valid email & password.<br>2. Submit via Mobile/Web. | Generates signed Base64 JWT. RBAC matrix loads successfully. | Incorrect credentials HTTP `401`. |
+| **TC-AUTH-02** | KYC / Faida API | Synchronous national ID verification | User account in `PENDING_VERIFICATION` | 1. Upload Ethiopian National ID string in profile.<br>2. Submit for KYC. | External Faida API returns `200`. User flagged `TRUE`. Granted catalog POST limits. | External timeout: Recalculates user to temporary `PENDING_VERIFICATION`. Disallows Seller actions. |
+| **TC-AUTH-03** | RBAC Enforcement | Prevent unauthorized access | Regular Buyer account | 1. Try to POST a new equipment listing directly via API or UI. | HTTP `403/401`. Transaction naturally fails Zero-Trust check. | - |
+
+## 2. Equipment & Geospatial Catalog (ECIC)
+
+| Test ID | Sub-Module | Test Case Description | Pre-conditions | Execution Steps | Expected Result | Fallback / Negative Scenario |
+|---|---|---|---|---|---|---|
+| **TC-CAT-01** | Filter & Search | Text & attribute filtering capability | Database seeded with various tools | 1. Query `GET /api/equipment?search=drill&minPrice=100&condition=EXCELLENT`. | Returns paginated JSON matching conditions without fetching irrelevant assets. | Search timeouts gracefully degrade to standard linear text-based index. |
+| **TC-CAT-02** | Spatial Search | Haversine distance boundary limit | Mobile device provides lat/long | 1. Send bounding coordinate origin via App.<br>2. Set 10km radius. | Returns assets physically inside limits based on complex geographic query. | Heavy load degrades radius calculations to prevent CPU exhaustion. |
+| **TC-CAT-03** | Temporal Math | Filter out unavailable overlapping dates | Pre-existing `ACTIVE` rentals exist | 1. Search catalog for dates `X` to `Y`. | System calculates linear algebra intersection and hides assets already booked for those dates. | - |
+
+## 3. Rental & Escrow Pipeline (REPC)
+
+| Test ID | Sub-Module | Test Case Description | Pre-conditions | Execution Steps | Expected Result | Fallback / Negative Scenario |
+|---|---|---|---|---|---|---|
+| **TC-RENT-01** | Pessimistic Lock | Preempt double-booking / race condition | 2 Buyers target 1 Asset concurrently | 1. Buyer A explicitly starts checkout.<br>2. Buyer B simultaneously starts checkout. | `SELECT ... FOR UPDATE` row-locks asset. Buyer A proceeds; Buyer B is blocked mathematically. | - |
+| **TC-RENT-02** | Chapa/Telebirr | Idempotent Sandbox Webhook | Payment `PENDING` | 1. Trigger `PaymentMode=simulation`.<br>2. Wait for webhook simulation. | System reads idempotent ID, changes Rental to `ACTIVE`, Asset to `RENTED`, fires `BookingSuccess` event. | Webhook dropout: CRON job polls gateway API proactively to fetch missing intents. |
+| **TC-RENT-03** | Auto-Lifecycle | Start-date triggered activation | `CRON_SECRET` valid, PENDING rental | 1. Hit `GET /api/cron/rental-lifecycle` post-startDate. | Swaps to `ACTIVE`. Sends reminders (3d/1d). | - |
+| **TC-RENT-04** | Early Return | Proration calculation execution | Rental is `ACTIVE` | 1. Request `PUT /api/rentals/[id]` with `early_return`. | Recalculates escrow & refund variables algorithmically. | - |
+
+## 4. Trial & Negotiation Engine (TNEC)
+
+| Test ID | Sub-Module | Test Case Description | Pre-conditions | Execution Steps | Expected Result | Fallback / Negative Scenario |
+|---|---|---|---|---|---|---|
+| **TC-TRIAL-01** | Fractional Deposit | Apply non-standard trial timelines | Item supports trial | 1. Request Try-Before-You-Buy.<br>2. Post trial parameters. | Escrow holds a fractional % rather than the full purchase value. | - |
+| **TC-TRIAL-02** | Conversion Logic | Approve conversion state into purchase | Trial period ends | 1. Issue Seller conversion cryptographic approval. | Append-only trial audits logged. Pushes webhook command for absolute purchase settlement. | Buyer abandons trial: Temporal countdown auto-triggers administrative escalation queue. |
+
+## 5. Dispute & Arbitration Engine (DRMC)
+
+| Test ID | Sub-Module | Test Case Description | Pre-conditions | Execution Steps | Expected Result | Fallback / Negative Scenario |
+|---|---|---|---|---|---|---|
+| **TC-DISP-01** | Conflict Halting | Suspend autonomous escrow release | Conflict occurs during physical handoff | 1. Upload photos and textual damage string via App. | Mutates state, forces algorithmic halt of pending escrow CRON jobs for that specific ID. | Payload corruption: Generates text priority flag for offline inspector dispatch. |
+| **TC-DISP-02** | HITL Ledger Shift | Adjust ledger fractions manually | `Role=ADMIN` viewing dispute | 1. Review S3 AWS evidence.<br>2. Input penalty adjustment variables. | SAGA append-only journal: `ESCROW_RELEASED` fraction to seller; `REFUND_APPLIED` reverse-transfer to buyer. | - |
+
+## 6. Asynchronous Notification Center (NCC)
+
+| Test ID | Sub-Module | Test Case Description | Pre-conditions | Execution Steps | Expected Result | Fallback / Negative Scenario |
+|---|---|---|---|---|---|---|
+| **TC-NOTF-01** | SAGA Pub/Sub | Fire-and-forget notification delivery | Transaction `BookingSuccess` emitted | 1. Observe Node.js EventBus. | Non-blocking thread catches trigger, dispatches FCM pushes to React Native client and SMTP emails. | SMTP Gateway Block: Exponential retry loop. Over max limit shifts to manual Dead-Letter Queue (DLQ). |
